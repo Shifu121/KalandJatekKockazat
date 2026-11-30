@@ -1,0 +1,44 @@
+**Kezdő felszerelés**
+- Kard, bőrvért (a szöveg a pajzsot is említi, lásd 89. és 140.), hátizsák
+- Élelem 5 étkezésre (egy adag 4 ÉLETERŐ pontot állít vissza)
+- 20 Aranytallér
+- Egy Varázsital a háromból, mindegyik kétadagos: Ügyesség Itala, Életerő Itala vagy Szerencse Itala (ez a Kezdeti SZERENCSÉT is +1-gyel növeli)
+
+**Kulcsok**
+- **Bronz Kulcs:** a 22-es szobában lóg a szögön. Megkapod a 97. (lopakodás) vagy a 100. (a Xlaia legyőzése után) pontban. A 99. és 143. pontnál kell.
+- **Arany Kulcs:** a 165. pontban találod meg a sötét veremben. Az 5. és 87. pontnál kell.
+
+**A csapóajtó kincsei (199.)**
+- **Ügyesség Gyűrűje:** megátkozott, a 119. szerint −1 SZERENCSE, −2 ÉLETERŐ, és a bónuszát semlegesíti.
+- **Szentelt Víz** (fiola, 71.): +1 SZERENCSE, és a későbbi harcokban +1 Támadóerő.
+- **Lebegés Köpenye** (12.): megment a zuhanástól (23., 43., 105.).
+
+**Italok**
+- 34./178./102.: kék fiola, egy adag Szerencse Itala (+1 Kezdeti SZERENCSE)
+- 57. három üvege:
+  - színtelen (139.): +1 ÉLETERŐ
+  - aranyszínű (150.): Altató Ital, −1 Támadóerő a későbbi harcokban
+  - zöld (197.): Szerencse Elixír, a SZERENCSE-próbák dobását +1-gyel növelheted
+
+**Egyéb tárgyak**
+- **Gyógynövény** (198. → 49.): +4 ÉLETERŐ, a SZERENCSE többé nem megy 6 alá
+- **Pergamen** a Hobgoblintól (50.): a 15, 10, 22 számok egy zár kombinációja (az összeg a 47. pont)
+- **Kék könyv** (104.): térképek, a kabátod belső zsebébe teszed
+- **Xlaia színarany karmai** (100.)
+- **Rubin** (70., 94., 174., 46.)
+- **Gyémánt** (83.)
+- **Aranyszobor** (92.): a kaland célja. A 3. pontban lévő szobor hamis (lásd 187.).
+
+**Aranytallér**
+- 50.: 2
+- 83.: 27 + Gyémánt
+- 85.: 3
+- 145.: 30
+- 191.: 3 (1-1 a három lénytől)
+- 198.: 5
+
+A 85. pontban lévő penészes gyümölcs a Xentos, de ehetetlen állapotban van, ezért ott hagyod.
+
+**Elvesztheted**
+- 156.: 2 adag élelem
+- 63.: két tárgy a hátizsákból
