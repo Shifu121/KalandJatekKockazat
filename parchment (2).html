@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Parchment</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IM+Fell+English:ital@0;1&family=Pinyon+Script&display=swap" rel="stylesheet">
+<style>
+  html, body {
+    margin: 0;
+    height: 100%;
+    overflow: hidden;
+    background: #14100a;
+  }
+
+  /* The stage keeps the picture's aspect ratio and "covers" the window,
+     so the text box always stays on the parchment. */
+  #stage {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: max(100vw, calc(100vh * 1376 / 768));
+    aspect-ratio: 1376 / 768;
+    transform: translate(-50%, -50%) scale(var(--zoom, 1));
+    transform-origin: 50% 51.5%;               /* zoom towards the middle of the parchment */
+    transition: transform var(--zoom-time, 2.6s) cubic-bezier(.45, 0, .2, 1);
+    will-change: transform;
+    container-type: inline-size;
+    background: url("hatter_1.jpg") center / 100% 100% no-repeat; /* fallback until canvas paints */
+  }
+
+  #scene {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+
+  /* Centered text div (sits exactly over the parchment of hatter_3) */
+  #textbox {
+    position: absolute;
+    left: 50%;
+    top: 51.5%;
+    width: 37%;
+    height: 52%;
+    transform: translate(-50%, -50%);
+    box-sizing: border-box;
+    padding: 1.2cqw 1.4cqw;
+    overflow-y: auto;
+    scrollbar-width: none;
+    color: #d9c7a0;                       /* light while still on the dark wood; JS fades it to ink */
+    font-family: "IM Fell English", "Palatino Linotype", "Book Antiqua", Georgia, serif;
+    font-style: italic;
+    font-size: 1.3cqw;
+    line-height: 1.5;
+    text-align: justify;
+    hyphens: auto;
+    text-shadow: 0 0 0.4cqw rgba(0, 0, 0, .35);
+
+    /* fade-in (triggered by showText) */
+    opacity: 0;
+    filter: blur(.25cqw);
+    transition: opacity 2.6s ease-out, filter 2.6s ease-out;
+  }
+  #textbox.visible {
+    opacity: 1;
+    filter: blur(0);
+  }
+  #textbox::-webkit-scrollbar { display: none; }
+
+  #textbox h1 {
+    font-family: "Pinyon Script", "Brush Script MT", cursive;
+    font-style: normal;
+    font-weight: 400;
+    font-size: 2.9cqw;
+    line-height: 1.1;
+    text-align: center;
+    margin: 0 0 .7cqw;
+  }
+  #textbox p { margin: 0 0 .8cqw; }
+  #textbox p:first-of-type::first-letter {
+    font-family: "Pinyon Script", cursive;
+    font-style: normal;
+    font-size: 2.7cqw;
+    line-height: 0;
+    padding-right: .15cqw;
+  }
+
+  /* Demo button – delete it if you only want to trigger from your own JS */
+  #demoBtn {
+    position: fixed;
+    left: 14px;
+    bottom: 14px;
+    z-index: 10;
+    padding: 8px 16px;
+    font: 15px "IM Fell English", serif;
+    color: #e8d6a8;
+    background: rgba(20, 14, 6, .75);
+    border: 1px solid #7a5a2a;
+    border-radius: 4px;
+    cursor: pointer;
+  }
+  #demoBtn:hover { background: rgba(60, 35, 10, .85); }
+</style>
+</head>
+<body>
+
+<div id="stage">
+  <canvas id="scene" width="1376" height="768"></canvas>
+
+  <div id="textbox"></div>
+</div>
+
+<button id="demoBtn" onclick="igniteParchment()">Ignite</button>
+
+<script>
+/* ===================== CONFIG ===================== */
+const IMG_START = "hatter_1.jpg";   // empty table
+const IMG_END   = "hatter_3.jpg";   // table with parchment
+const DURATION  = 5200;             // ms, default animation length
+const CENTER    = { x: 0.513, y: 0.512 };   // where the reverse-burn starts (parchment centre)
+const HALF      = { x: 0.21,  y: 0.30  };   // parchment half-size (fraction of image)
+const ZOOM       = 1.6;             // final zoom factor on the middle of the parchment
+const ZOOM_START = 0.82;            // burn progress (0..1) at which the zoom-in begins
+const ZOOM_TIME  = 2.8;             // seconds the zoom takes
+const SHARPNESS = 10;               // front shape: 2 = circle/ellipse, higher = more rectangular
+const NOISE_AMP = 0.45;             // raggedness of the burn front
+const DEFAULT_TEXT =
+  '<h1>The Tale Begins</h1>' +
+  '<p>In the days when the old roads were still marked in ink and the taverns kept their candles burning through the night, a traveller came to the village of Eldermoor carrying nothing but a sealed letter and a borrowed name.</p>' +
+  '<p>Whatever is written here may be replaced at will &mdash; call <b>setParchmentText(html)</b> and the page will take your words.</p>';
+/* ================================================== */
+
+const canvas = document.getElementById("scene");
+const ctx = canvas.getContext("2d");
+const W = canvas.width, H = canvas.height;
+
+// low-res field used for the burn mask
+const SCALE = 4;
+const MW = W / SCALE, MH = H / SCALE, N = MW * MH;
+
+const maskC = document.createElement("canvas"); maskC.width = MW; maskC.height = MH;
+const maskX = maskC.getContext("2d");
+const glowC = document.createElement("canvas"); glowC.width = MW; glowC.height = MH;
+const glowX = glowC.getContext("2d");
+const tmpC  = document.createElement("canvas"); tmpC.width = W; tmpC.height = H;
+const tmpX  = tmpC.getContext("2d");
+const maskImg = maskX.createImageData(MW, MH);
+const glowImg = glowX.createImageData(MW, MH);
+
+/* ---------- static noise (ragged burn front) ---------- */
+function makeNoise() {
+  const out = new Float32Array(N);
+  const octaves = [[24, .5], [12, .28], [6, .14], [3, .08]];
+  for (const [cell, w] of octaves) {
+    const gw = Math.ceil(MW / cell) + 2, gh = Math.ceil(MH / cell) + 2;
+    const g = Float32Array.from({ length: gw * gh }, Math.random);
+    for (let y = 0; y < MH; y++) {
+      for (let x = 0; x < MW; x++) {
+        const fx = x / cell, fy = y / cell;
+        const x0 = fx | 0, y0 = fy | 0;
+        let tx = fx - x0, ty = fy - y0;
+        tx = tx * tx * (3 - 2 * tx); ty = ty * ty * (3 - 2 * ty);
+        const a = g[y0 * gw + x0], b = g[y0 * gw + x0 + 1];
+        const c = g[(y0 + 1) * gw + x0], d = g[(y0 + 1) * gw + x0 + 1];
+        out[y * MW + x] += w * (a + (b - a) * tx + (c - a + (a - b - c + d) * tx) * ty);
+      }
+    }
+  }
+  return out;
+}
+const noise = makeNoise();
+
+// distance from parchment centre (rectangular shape), with and without noise
+const dist = new Float32Array(N);      // noisy: decides when a pixel is restored
+const fade = new Float32Array(N);      // 1 on the parchment, 0 outside it: fire dies out at the paper's edge
+for (let y = 0; y < MH; y++) {
+  for (let x = 0; x < MW; x++) {
+    const k = y * MW + x;
+    const dx = ((x + .5) / MW - CENTER.x) / HALF.x;
+    const dy = ((y + .5) / MH - CENTER.y) / HALF.y;
+    const base = Math.pow(Math.pow(Math.abs(dx), SHARPNESS) + Math.pow(Math.abs(dy), SHARPNESS), 1 / SHARPNESS);
+    dist[k] = base + (noise[k] - 0.5) * NOISE_AMP;
+    const f = 1 - (base - 0.98) / 0.2;
+    fade[k] = f < 0 ? 0 : f > 1 ? 1 : f * f * (3 - 2 * f);
+  }
+}
+
+const tArr = new Float32Array(N);    // front-relative value per pixel (>0 = already restored)
+
+/* ---------- images ---------- */
+const img1 = new Image(), img3 = new Image();
+let loaded = 0;
+function onLoad() { if (++loaded === 2) drawStatic(0); }
+img1.onload = img3.onload = onLoad;
+img1.src = IMG_START; img3.src = IMG_END;
+
+function drawStatic(which) {
+  ctx.globalCompositeOperation = "source-over";
+  ctx.clearRect(0, 0, W, H);
+  ctx.drawImage(which ? img3 : img1, 0, 0, W, H);
+}
+
+/* ---------- particles (flames + embers) ---------- */
+let flames = [], embers = [];
+
+function spawn(dt) {
+  const want = Math.min(40, Math.round(dt * 1.6));
+  let made = 0, tries = 0;
+  while (made < want && tries < 900) {
+    tries++;
+    const k = (Math.random() * N) | 0;
+    const t = tArr[k];
+    if (t > -0.01 && t < 0.07 && Math.random() < fade[k]) {
+      const x = ((k % MW) + Math.random()) * SCALE;
+      const y = (((k / MW) | 0) + Math.random()) * SCALE;
+      flames.push({
+        x, y,
+        vx: (Math.random() - .5) * .7,
+        vy: -(0.8 + Math.random() * 2.2),
+        life: 1,
+        decay: .018 + Math.random() * .03,
+        size: (12 + Math.random() * 26) * (0.55 + 0.45 * fade[k]),
+        seed: Math.random() * 100
+      });
+      if (Math.random() < .12) {
+        embers.push({
+          x, y,
+          vx: (Math.random() - .5) * 1.6,
+          vy: -(0.6 + Math.random() * 2.2),
+          life: 1,
+          decay: .008 + Math.random() * .014,
+          size: 1 + Math.random() * 2.2
+        });
+      }
+      made++;
+    }
+  }
+  if (flames.length > 700) flames.splice(0, flames.length - 700);
+  if (embers.length > 300) embers.splice(0, embers.length - 300);
+}
+
+function drawParticles(time, step) {
+  ctx.globalCompositeOperation = "lighter";
+  for (const p of flames) {
+    p.x += p.vx + Math.sin(time * .008 + p.seed) * .45 * step;
+    p.y += p.vy * step;
+    p.life -= p.decay * step;
+    if (p.life <= 0) continue;
+    const r = p.size * (0.35 + p.life * .75);
+    const a = Math.min(1, p.life * 1.1) * .75;
+    const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y - r * .35, r);
+    g.addColorStop(0,   `rgba(255,245,190,${a})`);
+    g.addColorStop(.35, `rgba(255,170,50,${a * .7})`);
+    g.addColorStop(1,   "rgba(190,40,0,0)");
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.ellipse(p.x, p.y - r * .25, r * .6, r * 1.15, 0, 0, 6.2832);
+    ctx.fill();
+  }
+  flames = flames.filter(p => p.life > 0);
+
+  for (const e of embers) {
+    e.x += e.vx * step;
+    e.y += e.vy * step;
+    e.vy += .015 * step;
+    e.life -= e.decay * step;
+    if (e.life <= 0) continue;
+    ctx.fillStyle = `rgba(255,${120 + (e.life * 110) | 0},40,${e.life})`;
+    ctx.beginPath();
+    ctx.arc(e.x, e.y, e.size, 0, 6.2832);
+    ctx.fill();
+  }
+  embers = embers.filter(e => e.life > 0);
+  ctx.globalCompositeOperation = "source-over";
+}
+
+/* ---------- text ---------- */
+const textbox = document.getElementById("textbox");
+
+function setInk(p) {          // p: 0..1 progress; light on wood -> ink on parchment
+  const k = Math.min(1, Math.max(0, (p - 0.35) / 0.4));
+  const a = [217, 199, 160], b = [58, 35, 18];
+  const c = a.map((v, n) => Math.round(v + (b[n] - v) * k));
+  textbox.style.color = `rgb(${c})`;
+  textbox.style.textShadow = k < 1
+    ? `0 0 .4cqw rgba(0,0,0,${.35 * (1 - k)})`
+    : "none";
+}
+
+function showText(html) {     // put text in and fade it in
+  textbox.classList.remove("visible");
+  textbox.innerHTML = html;
+  textbox.scrollTop = 0;
+  void textbox.offsetWidth;   // restart the transition
+  textbox.classList.add("visible");
+}
+
+function hideText() {
+  textbox.classList.remove("visible");
+}
+
+/* ---------- camera zoom ---------- */
+const stageEl = document.getElementById("stage");
+function zoomIn()  { stageEl.style.setProperty("--zoom-time", ZOOM_TIME + "s"); stageEl.style.setProperty("--zoom", ZOOM); }
+function zoomOut() { stageEl.style.setProperty("--zoom-time", "1.2s");          stageEl.style.setProperty("--zoom", 1); }
+
+/* ---------- main animation ---------- */
+let rafId = null;
+const ease = t => t < .5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+
+function igniteParchment(options = {}) {
+  const duration = options.duration || DURATION;
+  cancelAnimationFrame(rafId);
+  flames = []; embers = [];
+  hideText();
+  zoomOut();
+
+  return new Promise(resolve => {
+    const start = performance.now();
+    let last = start, frame = 0, zoomed = false;
+
+    function tick(now) {
+      const dt = Math.min(50, now - last); last = now;
+      const step = dt / 16.67;
+      const raw = Math.min(1, (now - start) / duration);
+      const p = ease(raw);
+      const front = -0.45 + p * 1.75;      // moves from centre out past the parchment's corners
+      frame++;
+
+      if (!zoomed && raw >= ZOOM_START) { zoomed = true; zoomIn(); }
+
+      const m = maskImg.data, g = glowImg.data;
+      for (let k = 0; k < N; k++) {
+        const t = front - dist[k];
+        tArr[k] = t;
+        const o = k * 4;
+
+        m[o] = m[o + 1] = m[o + 2] = 255;
+        m[o + 3] = t >= 0 ? 255 : 0;
+
+        // fire band around the front – fades away where the parchment ends
+        let a = 0;
+        if (t > -0.05 && t < 0.17) {
+          a = t < 0 ? (t + 0.05) / 0.05
+            : t < 0.025 ? 1
+            : 1 - (t - 0.025) / 0.145;
+          a *= (0.7 + 0.6 * noise[(k + frame * 53) % N]) * fade[k];
+        }
+        if (a > 0) {
+          const q = Math.min(1, Math.max(0, (t - 0.01) / 0.15));   // 0 hot .. 1 cool
+          g[o]     = 255 - q * 95;
+          g[o + 1] = 235 - q * 205;
+          g[o + 2] = 140 - q * 140;
+          g[o + 3] = Math.min(255, a * 230);
+        } else {
+          g[o + 3] = 0;
+        }
+      }
+      maskX.putImageData(maskImg, 0, 0);
+      glowX.putImageData(glowImg, 0, 0);
+
+      // compose: table, then parchment revealed through the burn mask
+      ctx.globalCompositeOperation = "source-over";
+      ctx.imageSmoothingEnabled = true;
+      ctx.clearRect(0, 0, W, H);
+      ctx.drawImage(img1, 0, 0, W, H);
+
+      tmpX.globalCompositeOperation = "source-over";
+      tmpX.clearRect(0, 0, W, H);
+      tmpX.drawImage(img3, 0, 0, W, H);
+      tmpX.globalCompositeOperation = "destination-in";
+      tmpX.drawImage(maskC, 0, 0, W, H);
+      ctx.drawImage(tmpC, 0, 0);
+
+      // fire glow
+      ctx.globalCompositeOperation = "lighter";
+      ctx.drawImage(glowC, 0, 0, W, H);
+      ctx.globalCompositeOperation = "source-over";
+
+      if (raw < 1) spawn(dt);
+      if (raw >= 1) drawStatic(1);      // clean final picture, let the last sparks die out over it
+      drawParticles(now, step);
+      setInk(p);
+
+      if (raw < 1 || flames.length || embers.length) rafId = requestAnimationFrame(tick);
+      else finish();
+    }
+
+    function finish() {
+      drawStatic(1);
+      setInk(1);
+      showText(DEFAULT_TEXT);
+      resolve();
+    }
+
+    rafId = requestAnimationFrame(tick);
+  });
+}
+
+function resetParchment() {
+  cancelAnimationFrame(rafId);
+  flames = []; embers = [];
+  hideText();
+  zoomOut();
+  drawStatic(0);
+  setInk(0);
+}
+
+function setParchmentText(html) {
+  showText(html);
+}
+
+setInk(0);
+Object.assign(window, { igniteParchment, resetParchment, setParchmentText });
+</script>
+</body>
+</html>
